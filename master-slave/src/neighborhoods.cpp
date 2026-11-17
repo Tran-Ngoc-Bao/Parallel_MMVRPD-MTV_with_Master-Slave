@@ -70,9 +70,11 @@ static bool internal_update(IterState& st, const Solution& sol, Tabu&& tabu)
     return false;
 }
 
-// Tabu note (inherited from the Rust version, kept): stored keys and intra-route keys
-// are sorted, inter-route keys are checked unsorted, so multi-customer inter-route
-// moves are only partly tabu. Sorting them was tried: worse with the current parameters.
+// Tabu note: search() sorts the chosen move's key before storing it, and intra_route sorts
+// its candidate keys, but inter-route candidate keys are looked up unsorted (in generator
+// order). A multi-customer inter-route move is thus tabu only when that order happens to be
+// ascending. Inherited from the Rust version, most likely an oversight there. Kept: the
+// parameters (tabu_size_factor, ...) were tuned with it; sorting without retuning was worse.
 
 // Passes a route type to a generic lambda (C++17 has no template lambdas).
 template<typename T> struct Tag { using type = T; };

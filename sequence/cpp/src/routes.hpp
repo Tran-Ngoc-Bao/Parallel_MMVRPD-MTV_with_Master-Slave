@@ -142,7 +142,7 @@ public:
                     route.insert(route.end(), queue.begin(), queue.end());
                     route.push_back(0);
 
-                    // Not sorted, unlike intra_route's keys (see Search note in neighborhoods.cpp).
+                    // Not sorted, unlike intra_route's keys (see the tabu note in neighborhoods.cpp).
                     std::vector<size_t> tabu(customers.begin() + (i - sz + 1), customers.begin() + i + 1);
                     results.emplace_back(
                         RouteHelper<Derived>::make(original),
@@ -336,7 +336,7 @@ public:
                 bj[idx_j] = remove_x;
 
                 for (size_t idx_k = 1; idx_k < lk; ++idx_k) {
-                    // Not sorted, unlike intra_route's keys (see Search note in neighborhoods.cpp).
+                    // Not sorted, unlike intra_route's keys (see the tabu note in neighborhoods.cpp).
                     std::vector<size_t> tabu = {remove_x, bk[idx_k]};
                     Opt_D pi = (bi.size() == 2) ? Opt_D{} : Opt_D{RouteHelper<Derived>::make(bi)};
                     results.emplace_back(pi,

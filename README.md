@@ -16,10 +16,11 @@ The repository has two solvers:
 ├── data/                 # Benchmark instances: <customers>.<group>.<id>.txt (n = 6 … 1000)
 ├── bks/                  # Best-known solutions per instance (<n>/<instance>-bks.json)
 │   └── capacity-1400_baseline.xlsx   # Source baseline used to generate the BKS files
+├── bks-new/              # Best-known solutions from the master-slave exp1-full coop runs (same format as bks/)
 ├── master-slave/
 │   ├── src/              # Solver sources (parallel.cpp = master/worker logic, comm.hpp = thread mailboxes)
 │   ├── problems/config_parameter/    # Truck & drone parameter files (JSON)
-│   ├── script/           # build.sh, script.sh, experiment scripts (exp1-full, exp2/*)
+│   ├── script/           # build.sh, script.sh, experiment scripts (exp1-full, exp2/*), gen_bks_new.py
 │   └── outputs/          # Experiment results (JSON)
 ├── sequence/
 │   ├── cpp/              # Sequential C++ solver + exp1 / exp1-full scripts, gen_bks.py
@@ -38,7 +39,7 @@ In the **master-slave** version (`master-slave/src/parallel.cpp`):
   - **push** good solutions to the master (`--elite-push-strategy`: `new-best`, `segment-best`, `significant-best`);
   - **pull** an elite solution from the master every few non-improving segments (`--adaptive-pull-elite-segments`, `--elite-pull-strategy`: `random`, `topk`, `rank`, `pullcount`, `off`);
   - accept a pulled solution either always or only when it is good and diverse enough (`--elite-pull-accept-strategy`, `--elite-pull-quality-tolerance-pct`).
-- When the pool is full, the master picks which solution to replace with `--elite-replace-strategy` (`td-crowding`, `edge-crowding`, `quality-only`, `random-target`).
+- When the pool is full, the master picks which solution to replace with `--elite-replace-strategy` (`td-crowding`, `edge-crowding` (default), `quality-only`, `random-target`). The same structural distance is used wherever the pool measures diversity: when a new solution is added and when the master checks that an elite is diverse enough to send to a worker. It is `edge_distance` under `edge-crowding` and `td_distance` otherwise.
 - At the end, the master collects every worker's result and returns the best solution.
 
 The threads only exchange serialized messages through per-thread mailboxes (`src/comm.hpp`), as the former MPI ranks did. With `--workers 0` (the default), the binary runs a plain sequential tabu search.
@@ -118,6 +119,7 @@ Useful options (see `src/main.cpp` and `src/cli.hpp` for the full list):
 | `--time-limit` | Stop after N seconds per worker |
 | `--max-evaluations` | Stop after N neighborhood evaluations per worker (takes priority over `--time-limit`) |
 | `--elite-pool-size` / `--elite-pool-factor` | Elite pool capacity (a fixed size, or derived from a factor) |
+| `--elite-replace-strategy` | Pool replacement and diversity distance: `td-crowding`, `edge-crowding` (default), `quality-only`, `random-target` |
 | `--seed` | Random seed |
 | `--dry-run` | Only build and print the config, without searching |
 | `--compact-output`, `--outputs`, `--run-id` | Output format and location |
@@ -140,6 +142,13 @@ Each run writes a JSON file with the final `solution` (`truck_routes`, `drone_ro
   ```bash
   python3 sequence/cpp/script/gen_bks.py            # all instances
   python3 sequence/cpp/script/gen_bks.py --customers 6,10
+  ```
+
+- `bks-new/<n>/<instance>-bks.json`: best-known solutions built from the master-slave `exp1-full/coop` runs (best feasible run per instance), independently of `bks/`. Every solution is re-evaluated with the `sequence` binary, so the files have the same format as `bks/`; `bks-new/summary.csv` lists the source run and the gap to the old BKS. To (re)generate them (needs `sequence/cpp/build/sequence`):
+
+  ```bash
+  python3 master-slave/script/gen_bks_new.py            # all instances
+  python3 master-slave/script/gen_bks_new.py --customers 6,10
   ```
 
 ## Experiments
