@@ -137,7 +137,7 @@ struct Config {
     double               tabu_size_factor          = 0.75;
     std::size_t          adaptive_iterations       = 60;
     bool                 adaptive_fixed_iterations = false;
-    std::size_t          adaptive_pull_elite_segments = 1;
+    std::size_t          adaptive_pull_elite_segments = 4;   // tuned (script/script.sh)
     std::size_t          adaptive_segments         = 7;
     bool                 adaptive_fixed_segments   = false;
     std::size_t          ejection_chain_iterations = 0;
@@ -146,9 +146,9 @@ struct Config {
     cli::ConfigType      range_type                = cli::ConfigType::High;
     double               waiting_time_limit        = 3600.0;
     cli::Strategy        strategy                  = cli::Strategy::Adaptive;
-    cli::ElitePullStrategy elite_pull_strategy     = cli::ElitePullStrategy::Random;
-    cli::ElitePullAcceptStrategy elite_pull_accept_strategy = cli::ElitePullAcceptStrategy::Always;
-    cli::ElitePushStrategy elite_push_strategy     = cli::ElitePushStrategy::NewBest;
+    cli::ElitePullStrategy elite_pull_strategy     = cli::ElitePullStrategy::Rank;   // tuned (script/script.sh)
+    cli::ElitePullAcceptStrategy elite_pull_accept_strategy = cli::ElitePullAcceptStrategy::Selective;   // tuned (script/script.sh)
+    cli::ElitePushStrategy elite_push_strategy     = cli::ElitePushStrategy::SignificantBest;   // tuned (script/script.sh)
     // Selective accept: an offered elite within this % of the requester's
     // personal-best cost can still be accepted if it's more diverse than
     // average (see pick_for_dispatch in parallel.cpp). E.g. 1.0 = 1%.
@@ -156,7 +156,7 @@ struct Config {
     std::optional<std::size_t> fix_iteration       = std::nullopt;
     double               reset_after_factor        = 125.0;
     std::size_t          max_elite_size            = 0;
-    double               elite_pool_factor         = 0.03;
+    double               elite_pool_factor         = 0.036;   // tuned (script/script.sh)
     std::size_t          elite_pool_size           = 0;
     double               time_limit                = 0.0;
     std::size_t          max_evaluations           = 0;

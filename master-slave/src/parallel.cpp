@@ -179,7 +179,7 @@ struct ElitePool {
             for (const auto& e : solutions) {
                 if (candidate.is_structural_duplicate(e.sol)) return false;
             }
-            solutions.push_back({std::move(candidate), source_worker, 0, next_seq++});
+            solutions.push_back({std::move(candidate), source_worker, 0, next_seq++, {}});
             return true;
         }
 
@@ -242,7 +242,7 @@ struct ElitePool {
         }
 
         if (chosen) {
-            solutions[*chosen] = {std::move(candidate), source_worker, 0, next_seq++};
+            solutions[*chosen] = {std::move(candidate), source_worker, 0, next_seq++, {}};
             return true;
         }
         return false;
@@ -291,9 +291,12 @@ struct ElitePool {
              / (static_cast<double>(m) * static_cast<double>(m - 1));
     }
 
-    // offered = false if the pool has no elite from another worker. Otherwise
-    // solution is non-null unless Selective accept rejects it (quality vs.
-    // requester's personal best, diversity vs. requester's current solution).
+    // The candidates are the elites neither from the requesting worker
+    // (excluded_worker) nor already sent to it (an elite is never sent twice
+    // to the same worker: it already searched from it). offered = false if
+    // there is none. Otherwise solution is non-null unless Selective accept
+    // rejects it (quality vs. requester's personal best, diversity vs.
+    // requester's current solution); only a sent elite is recorded as sent.
     PickResult pick_for_dispatch(int excluded_worker, std::mt19937& rng, cli::ElitePullStrategy strategy,
                                   cli::ElitePullAcceptStrategy accept_strategy,
                                   cli::EliteReplaceStrategy replace_strategy,
@@ -302,7 +305,7 @@ struct ElitePool {
     {
         std::vector<std::size_t> candidates;
         for (std::size_t i = 0; i < solutions.size(); ++i) {
-            if (solutions[i].source_worker != excluded_worker) {
+            if (solutions[i].source_worker != excluded_worker && !sent_to(i, excluded_worker)) {
                 candidates.push_back(i);
             }
         }
@@ -310,9 +313,16 @@ struct ElitePool {
             return {false, nullptr};
         }
 
+        std::size_t picked_idx = 0;
         auto mark_and_return = [&](std::size_t idx) -> const Solution* {
             ++solutions[idx].pull_count;
+            picked_idx = idx;
             return &solutions[idx].sol;
+        };
+        // The picked elite is sent: never offered to this requester again.
+        auto send = [&]() -> PickResult {
+            solutions[picked_idx].sent_to.push_back(excluded_worker);
+            return {true, &solutions[picked_idx].sol};
         };
 
         auto pick_random = [&]() -> const Solution* {
@@ -374,7 +384,7 @@ struct ElitePool {
         }
 
         if (accept_strategy != cli::ElitePullAcceptStrategy::Selective) {
-            return {true, picked};
+            return send();
         }
 
         // Selective: pull_count above is incremented regardless of the
@@ -384,7 +394,7 @@ struct ElitePool {
         const double quality_tolerance = 1.0 + global_config().elite_pull_quality_tolerance_pct / 100.0;
         const bool tolerance_satisfied = cost_e <= quality_tolerance * cost_personal_best;
         if (cost_e < cost_personal_best) {
-            return {true, picked};
+            return send();
         }
         if (!tolerance_satisfied) {
             return {true, nullptr};
@@ -400,7 +410,7 @@ struct ElitePool {
                                  / static_cast<double>(d_values.size());
             const double d_e = structural_distance(*requester_current, *picked, replace_strategy);
             if (d_e > mean_d) {
-                return {true, picked};
+                return send();
             }
         }
         return {true, nullptr};
@@ -412,10 +422,17 @@ private:
         int source_worker;
         std::size_t pull_count = 0;
         std::size_t insertion_seq = 0;
+        std::vector<int> sent_to;   // the requesters it was sent to
     };
 
     std::size_t keep_count;
     std::vector<Entry> solutions;
+
+    bool sent_to(std::size_t i, int requester) const
+    {
+        const auto& v = solutions[i].sent_to;
+        return std::find(v.begin(), v.end(), requester) != v.end();
+    }
     std::size_t next_seq = 0;
     std::mt19937_64 rng;
 };
@@ -862,4 +879,4 @@ Solution run(std::size_t workers, const std::vector<int>& cpus)
     return best;
 }
 
-} // namespace parallel
+} // namespace parallel

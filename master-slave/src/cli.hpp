@@ -79,17 +79,17 @@ struct RunArgs {
     double        tabu_size_factor           = 0.75;
     std::size_t   adaptive_iterations        = 60;
     bool          adaptive_fixed_iterations  = false;
-    std::size_t   adaptive_pull_elite_segments = 1;
+    std::size_t   adaptive_pull_elite_segments = 4;   // tuned (script/script.sh)
     std::size_t   adaptive_segments          = 7;
     bool          adaptive_fixed_segments    = false;
     std::size_t   ejection_chain_iterations  = 0;
     double        destroy_rate               = 0.1;
-    double        elite_pool_factor          = 0.03;
+    double        elite_pool_factor          = 0.036;   // tuned (script/script.sh)
     // 0 = derive from elite_pool_factor; non-zero = used directly as the elite pool capacity.
     std::size_t   elite_pool_size            = 0;
-    ElitePullStrategy elite_pull_strategy    = ElitePullStrategy::Random;
-    ElitePullAcceptStrategy elite_pull_accept_strategy = ElitePullAcceptStrategy::Always;
-    ElitePushStrategy elite_push_strategy    = ElitePushStrategy::NewBest;
+    ElitePullStrategy elite_pull_strategy    = ElitePullStrategy::Rank;   // tuned (script/script.sh)
+    ElitePullAcceptStrategy elite_pull_accept_strategy = ElitePullAcceptStrategy::Selective;   // tuned (script/script.sh)
+    ElitePushStrategy elite_push_strategy    = ElitePushStrategy::SignificantBest;   // tuned (script/script.sh)
     double        elite_pull_quality_tolerance_pct = 1.0;
     ConfigType    speed_type                 = ConfigType::High;
     ConfigType    range_type                 = ConfigType::High;
