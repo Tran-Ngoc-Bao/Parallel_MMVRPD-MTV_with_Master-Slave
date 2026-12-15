@@ -2,11 +2,12 @@
 
 A parallel, cooperative **Tabu Search** solver for the min-max Vehicle Routing Problem with Drones and multiple trips (**MMVRPD-MTV**). The objective is to minimise the `working_time` (makespan) of a fleet of trucks and drones serving a set of customers from one depot.
 
-The repository has two solvers:
+The repository has three solvers:
 
 | Solver | Path | Description |
 |---|---|---|
-| **master-slave** | `master-slave/` | C++17 + `std::thread`. One master thread keeps a shared **elite pool**. Worker threads run tabu search and push/pull elite solutions through the master. |
+| **master-slave (thread)** | `master-slave-thread/` | Current version. C++17 + `std::thread`. One master thread keeps a shared **elite pool**. Worker threads run tabu search and push/pull elite solutions through the master. |
+| **master-slave (MPI)** | `master-slave-mpi/` | The MPI version used for the August–September 2026 experiments (exp2, exp1-full). Same master/worker protocol, one MPI process per rank. Its sources are frozen at commit `37dea1f` (2026-08-31). |
 | **sequence** | `sequence/cpp/`, `sequence/rust/` | Sequential baseline (one tabu search per process), in C++ and Rust. Used for the `sats` (single run) and `ims` (island model: independent runs, best picked afterwards) baselines. |
 
 ## Repository layout
@@ -16,12 +17,16 @@ The repository has two solvers:
 ├── data/                 # Benchmark instances: <customers>.<group>.<id>.txt (n = 6 … 1000)
 ├── bks/                  # Best-known solutions per instance (<n>/<instance>-bks.json)
 │   └── capacity-1400_baseline.xlsx   # Source baseline used to generate the BKS files
-├── bks-new/              # Best-known solutions from the master-slave exp1-full coop runs (same format as bks/)
-├── master-slave/
+├── bks-new/              # Best-known solutions from the master-slave-mpi exp1-full coop runs (same format as bks/)
+├── master-slave-thread/  # Current version (std::thread)
 │   ├── src/              # Solver sources (parallel.cpp = master/worker logic, comm.hpp = thread mailboxes)
 │   ├── problems/config_parameter/    # Truck & drone parameter files (JSON)
-│   ├── script/           # build.sh, script.sh, experiment scripts (exp1-full, exp2/*), gen_bks_new.py
-│   └── outputs/          # Experiment results (JSON)
+│   └── script/           # build.sh, script.sh, experiment scripts (exp1-full, exp2/*)
+├── master-slave-mpi/     # MPI version (August–September 2026 experiments)
+│   ├── src/              # Solver sources (parallel.cpp = MPI master/worker logic)
+│   ├── problems/config_parameter/
+│   ├── script/           # build.sh, script.sh (mpirun), experiment scripts, gen_bks_new.py
+│   └── outputs/          # Results of exp2 and exp1-full (JSON), produced by this version
 ├── sequence/
 │   ├── cpp/              # Sequential C++ solver + exp1 / exp1-full scripts, gen_bks.py
 │   └── rust/             # Sequential Rust solver
@@ -32,7 +37,7 @@ The repository has two solvers:
 
 Every search process runs an **adaptive tabu search** over these neighborhoods: Move (1,0), (1,1), (2,0), (2,1), (2,2), 2-opt and Ejection-chain. It supports several energy models for the drones (`linear`, `non-linear`, `endurance`, `unlimited`).
 
-In the **master-slave** version (`master-slave/src/parallel.cpp`):
+In the **master-slave** versions (`master-slave-thread/src/parallel.cpp`, `master-slave-mpi/src/parallel.cpp`):
 
 - **Rank 0 (master, the main thread)** keeps an elite pool of solutions. It does not run a search itself.
 - **Ranks 1..N (workers, one thread each, `--workers N`)** each build an initial solution and run tabu search with their own seed, config and penalty coefficients. They:
@@ -42,12 +47,24 @@ In the **master-slave** version (`master-slave/src/parallel.cpp`):
 - When the pool is full, the master picks which solution to replace with `--elite-replace-strategy` (`td-crowding`, `edge-crowding` (default), `quality-only`, `random-target`). The same structural distance is used wherever the pool measures diversity: when a new solution is added and when the master checks that an elite is diverse enough to send to a worker. It is `edge_distance` under `edge-crowding` and `td_distance` otherwise.
 - At the end, the master collects every worker's result and returns the best solution.
 
-The threads only exchange serialized messages through per-thread mailboxes (`src/comm.hpp`), as the former MPI ranks did. With `--workers 0` (the default), the binary runs a plain sequential tabu search.
+In `master-slave-thread`, the threads only exchange serialized messages through per-thread mailboxes (`src/comm.hpp`), as the MPI ranks do in `master-slave-mpi`. With `--workers 0` (the default), the thread binary runs a plain sequential tabu search; the MPI binary does the same with a single MPI process.
+
+### Differences between the two versions
+
+| | `master-slave-thread` | `master-slave-mpi` |
+|---|---|---|
+| Parallelism | `std::thread`, `--workers N` | MPI processes, `mpirun -np N+1` |
+| CPU pinning | `--cpus` (`CPUS` in `script.sh`) | Fixed layout for an Intel i5-14400F in `src/main.cpp` |
+| Diversity check of an elite sent to a worker | Same distance as the pool replacement (`edge_distance` under `edge-crowding`, `td_distance` otherwise) | Always `edge_distance` (same results under `edge-crowding`) |
+| Inter-route neighbours | Scored without building them (same results, about 1.6–2.2× faster) | Built, then scored |
+| Elite resend | The master never resends an elite to the worker it was already sent to | — |
+| Results | — (new runs go to `master-slave-thread/outputs/`) | `master-slave-mpi/outputs/` (exp2, exp1-full) |
 
 ## Requirements
 
 - Linux (Debian/Ubuntu recommended)
 - CMake ≥ 3.16 and a C++17 compiler (GCC)
+- OpenMPI (`openmpi-bin`, `libopenmpi-dev`), only for `master-slave-mpi`
 - Python 3 + `matplotlib` (for the statistics and plotting scripts)
 - Rust / Cargo (only for `sequence/rust`)
 
@@ -62,9 +79,12 @@ CLI11, nlohmann/json and mimalloc are downloaded automatically by CMake (`FetchC
 ## Build
 
 ```bash
-# Master-slave
-bash master-slave/script/build.sh          # release build  -> master-slave/build/master_slave
-bash master-slave/script/build.sh pgo      # optional two-pass profile-guided build
+# Master-slave, current version (std::thread)
+bash master-slave-thread/script/build.sh   # release build  -> master-slave-thread/build/master_slave
+bash master-slave-thread/script/build.sh pgo   # optional two-pass profile-guided build
+
+# Master-slave, MPI version
+bash master-slave-mpi/script/build.sh      # -> master-slave-mpi/build/master_slave
 
 # Sequential C++
 bash sequence/cpp/script/build.sh          # -> sequence/cpp/build/sequence
@@ -80,21 +100,24 @@ The binaries are built with `-march=native`, so rebuild them on each machine whe
 ### Quick run
 
 ```bash
-# Master-slave: 1 master + 6 workers on data/200.10.2.txt
-NUM_WORKERS=7 bash master-slave/script/script.sh data/200.10.2.txt
+# Master-slave (thread): 1 master + 6 workers on data/200.10.2.txt
+NUM_WORKERS=7 bash master-slave-thread/script/script.sh data/200.10.2.txt
+
+# Master-slave (MPI): 7 MPI processes = 1 master + 6 workers
+NUM_WORKERS=7 bash master-slave-mpi/script/script.sh data/200.10.2.txt
 
 # Sequential
 bash sequence/cpp/script/script.sh data/200.10.2.txt
 ```
 
-`master-slave/script/script.sh` reads these environment variables: `NUM_WORKERS` (total threads, master included; the program gets `--workers NUM_WORKERS-1`), `CPUS` (CPU list for `--cpus`, empty = no pinning), `SEED`, `TIME_LIMIT`, `MAX_EVALUATIONS`, `OUTPUTS_DIR`, `RUN_ID`, `COMPACT_OUTPUT`, and the `ELITE_*` / `ADAPTIVE_*` parameters.
+`master-slave-thread/script/script.sh` reads these environment variables: `NUM_WORKERS` (total threads, master included; the program gets `--workers NUM_WORKERS-1`), `CPUS` (CPU list for `--cpus`, empty = no pinning), `SEED`, `TIME_LIMIT`, `MAX_EVALUATIONS`, `OUTPUTS_DIR`, `RUN_ID`, `COMPACT_OUTPUT`, and the `ELITE_*` / `ADAPTIVE_*` parameters. `master-slave-mpi/script/script.sh` reads the same variables except `CPUS`; there `NUM_WORKERS` is the number of MPI processes (`mpirun -np`), master included.
 
 ### Calling the binary directly
 
-Run from inside `master-slave/`, because the default truck/drone config paths are relative:
+Run from inside the solver folder, because the default truck/drone config paths are relative:
 
 ```bash
-cd master-slave
+cd master-slave-thread
 ./build/master_slave run ../data/200.10.2.txt \
     --workers 6 --cpus 0,2,4,6,8,10,12 \
     --seed 1 --time-limit 35 \
@@ -124,6 +147,13 @@ Useful options (see `src/main.cpp` and `src/cli.hpp` for the full list):
 | `--dry-run` | Only build and print the config, without searching |
 | `--compact-output`, `--outputs`, `--run-id` | Output format and location |
 
+With the MPI version, replace `--workers 6 --cpus …` with `mpirun -np 7` in front of the binary:
+
+```bash
+cd master-slave-mpi
+mpirun --allow-run-as-root -np 7 ./build/master_slave run ../data/200.10.2.txt --seed 1 --time-limit 35 --outputs outputs/
+```
+
 To check a saved solution:
 
 ```bash
@@ -144,11 +174,11 @@ Each run writes a JSON file with the final `solution` (`truck_routes`, `drone_ro
   python3 sequence/cpp/script/gen_bks.py --customers 6,10
   ```
 
-- `bks-new/<n>/<instance>-bks.json`: best-known solutions built from the master-slave `exp1-full/coop` runs (best feasible run per instance), independently of `bks/`. Every solution is re-evaluated with the `sequence` binary, so the files have the same format as `bks/`; `bks-new/summary.csv` lists the source run and the gap to the old BKS. To (re)generate them (needs `sequence/cpp/build/sequence`):
+- `bks-new/<n>/<instance>-bks.json`: best-known solutions built from the master-slave-mpi `exp1-full/coop` runs (best feasible run per instance), independently of `bks/`. Every solution is re-evaluated with the `sequence` binary, so the files have the same format as `bks/`; `bks-new/summary.csv` lists the source run and the gap to the old BKS. To (re)generate them (needs `sequence/cpp/build/sequence`):
 
   ```bash
-  python3 master-slave/script/gen_bks_new.py            # all instances
-  python3 master-slave/script/gen_bks_new.py --customers 6,10
+  python3 master-slave-mpi/script/gen_bks_new.py            # all instances
+  python3 master-slave-mpi/script/gen_bks_new.py --customers 6,10
   ```
 
 ## Experiments
@@ -156,27 +186,31 @@ Each run writes a JSON file with the final `solution` (`truck_routes`, `drone_ro
 | Experiment | Script | Purpose |
 |---|---|---|
 | exp1-full (sequence) | `sequence/cpp/script/exp1-full/run_all.sh` | `ims` and `sats` baselines on every instance (n = 6 … 1000) |
-| exp1-full (master-slave) | `master-slave/script/exp1-full/run_all.sh` | Cooperative (`coop`) search on the same instances and time limits |
-| exp2/a | `master-slave/script/exp2/a/` | Compare elite push strategies |
-| exp2/b | `master-slave/script/exp2/b/` | Compare elite pool sizes |
-| exp2/c | `master-slave/script/exp2/c/` | Pull strategies × pull-accept strategies |
-| exp2/d | `master-slave/script/exp2/d/` | `adaptive_pull_elite_segments` ∈ {2, 4, 8} |
-| exp2/e, e-1 | `master-slave/script/exp2/e*/` | `elite_pull_quality_tolerance_pct` ∈ {0.5, 1, 2} |
-| exp2/g | `master-slave/script/exp2/g/` | Elite replace strategies × pool sizes |
+| exp1-full (master-slave) | `master-slave-*/script/exp1-full/run_all.sh` | Cooperative (`coop`) search on the same instances and time limits |
+| exp2/a | `master-slave-*/script/exp2/a/` | Compare elite push strategies |
+| exp2/b | `master-slave-*/script/exp2/b/` | Compare elite pool sizes |
+| exp2/c | `master-slave-*/script/exp2/c/` | Pull strategies × pull-accept strategies |
+| exp2/d | `master-slave-*/script/exp2/d/` | `adaptive_pull_elite_segments` ∈ {2, 4, 8} |
+| exp2/e, e-1 | `master-slave-*/script/exp2/e*/` | `elite_pull_quality_tolerance_pct` ∈ {0.5, 1, 2} |
+| exp2/g | `master-slave-*/script/exp2/g/` | Elite replace strategies × pool sizes |
+
+Both versions have the same experiment scripts; each writes to its own `outputs/`. The published results are in `master-slave-mpi/outputs/`.
 
 Example:
 
 ```bash
 # exp1-full: RUNS=10, SLEEP_SEC=0, NUM_WORKERS=7
-bash master-slave/script/exp1-full/run_all.sh 10 0 7
+bash master-slave-thread/script/exp1-full/run_all.sh 10 0 7
 
 # Summary statistics (RPD of sats / ims / coop, win/tie/loss)
-cd master-slave/script/exp1-full && python3 stats.py   # default paths are relative to this folder
+cd master-slave-mpi/script/exp1-full && python3 stats.py   # default paths are relative to this folder
 ```
 
 The run scripts skip result files that already exist, so an interrupted experiment can be restarted.
 
 ## Notes
 
-- **CPU pinning:** threads are pinned only with `--cpus` (`CPUS` in `script.sh`). The former MPI build pinned each rank with a layout written for an **Intel i5-14400F**: workers on `0,2,4,6,8,10`, then `1,3,…`, then the E-cores `12-15`, and the master on a leftover P-core or `12`; `CPUS=0,2,4,6,8,10,12` gives the same layout for 6 workers. The sequence scripts use `CPU_CORES=0,2,4,6,8,10` by default. Check the core IDs of other hardware with `lscpu -e`.
-- Results in `master-slave/outputs/` up to exp2 were produced by the former MPI build. The algorithm is unchanged, but message timing differs, so compare new runs with them statistically, not run by run.
+- **CPU pinning:** in `master-slave-thread`, threads are pinned only with `--cpus` (`CPUS` in `script.sh`). `master-slave-mpi` pins each rank in `src/main.cpp` with a layout written for an **Intel i5-14400F**: workers on `0,2,4,6,8,10`, then `1,3,…`, then the E-cores `12-15`, and the master on a leftover P-core or `12`; `CPUS=0,2,4,6,8,10,12` gives the same layout for 6 workers. The sequence scripts use `CPU_CORES=0,2,4,6,8,10` by default. Check the core IDs of other hardware with `lscpu -e`.
+- Results in `master-slave-mpi/outputs/` were produced by `master-slave-mpi`. `master-slave-thread` has changed since (see the table above) and its message timing differs, so compare its runs with them statistically, not run by run.
+- `master-slave-mpi/script/script.sh` calls `mpirun --allow-run-as-root`. Remove this flag if you do not run as root.
+- The exp1-full `sats`/`ims` baselines were run with `sequence/cpp` as it was in September 2026; `sequence/cpp` has since received the same inter-route scoring speed-up as `master-slave-thread` (same results, faster).
