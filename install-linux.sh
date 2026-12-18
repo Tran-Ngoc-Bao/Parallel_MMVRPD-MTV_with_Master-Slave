@@ -27,7 +27,7 @@ ${SUDO} DEBIAN_FRONTEND=noninteractive apt-get install -y \
     python3 \
     python3-pip \
     openmpi-bin \
-    libopenmpi-dev   # OpenMPI: only needed by master-slave-mpi
+    libopenmpi-dev   # Open MPI: master-slave and master-slave-soict2026
 
 pip3 install matplotlib
 
