@@ -225,6 +225,7 @@ void Logger::finalize(const Solution& result,
     run["elite_pool_costs"]                    = elite_pool_costs;
     run["pull_offer_count"]                    = pull_offer_count;
     run["pull_accept_count"]                   = pull_accept_count;
+    run["elite_dead_replaced"]                 = elite_dead_replaced;
     run["pull_request_count"]                  = pull_request_count;
     run["pull_request_rate_per_million_evals"] = total_evaluations > 0
         ? static_cast<double>(pull_request_count) / static_cast<double>(total_evaluations) * 1e6

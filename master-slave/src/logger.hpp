@@ -17,6 +17,7 @@ struct Logger {
     std::optional<std::ofstream> _writer;
 
     std::size_t total_evaluations = 0;
+    std::size_t elite_dead_replaced = 0;   // dead elites replaced in the master pool
 
     Logger();  // initializes, creates CSV file if logging enabled
     ~Logger() = default;

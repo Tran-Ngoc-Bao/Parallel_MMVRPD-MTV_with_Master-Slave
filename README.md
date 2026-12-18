@@ -57,6 +57,7 @@ The ranks exchange serialized (JSON) messages with MPI point-to-point calls. Wit
 | Diversity check of an elite sent to a worker | Same distance as the pool replacement (`edge_distance` under `edge-crowding`, `td_distance` otherwise) | Always `edge_distance` (same results under `edge-crowding`) |
 | Inter-route neighbours | Scored without building them (same results, about 1.6–2.2× faster) | Built, then scored |
 | Elite resend | The master never resends an elite to the worker it was already sent to | — |
+| Dead elites (`selective` accept) | An elite that every worker it may still go to would reject on cost (beyond the tolerance of their personal best) is never sent, and is the first replaced by a new elite the replace strategy turned down; `elite_dead_replaced` in the output | — |
 | Results | — (new runs go to `master-slave/outputs/`) | `master-slave-soict2026/outputs/` (exp2, exp1-full) |
 
 ## Requirements

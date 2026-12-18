@@ -297,6 +297,17 @@ struct ElitePool {
             }
         }
 
+        // The worst dead entry, for a live candidate the strategy rejected.
+        if (!chosen && dead_on_ && !dead(candidate.cost(), source_worker, {})) {
+            bool duplicate = false;
+            for (const auto& e : solutions) duplicate = duplicate || candidate.is_structural_duplicate(e.sol);
+            for (std::size_t i = 0; i < solutions.size() && !duplicate; ++i)
+                if (is_dead(solutions[i]) &&
+                    (!chosen || solutions[i].sol.cost() > solutions[*chosen].sol.cost()))
+                    chosen = i;
+            if (chosen) ++dead_replaced_;
+        }
+
         if (chosen) {
             solutions[*chosen] = {std::move(candidate), source_worker, 0, next_seq++, {}};
             return true;
@@ -319,6 +330,25 @@ struct ElitePool {
     std::size_t size() const
     {
         return solutions.size();
+    }
+
+    std::size_t dead_replaced() const { return dead_replaced_; }   // dead entries replaced
+
+    // Dead entries (Selective accept): an entry is dead once every requester it
+    // may still be sent to (not its source, not sent yet) would reject it on
+    // cost, i.e. cost > (1 + tolerance_pct / 100) * that requester's best.
+    void enable_dead(double tolerance_pct, const std::vector<int>& requesters)
+    {
+        dead_on_ = true;
+        dead_factor_ = 1.0 + tolerance_pct / 100.0;
+        requester_best_.clear();
+        for (int r : requesters) requester_best_.push_back({r, std::numeric_limits<double>::infinity()});
+    }
+    // A requester's personal best (from its pushes, pull requests and result).
+    void note_best(int requester, double cost)
+    {
+        for (auto& rb : requester_best_)
+            if (rb.first == requester) rb.second = std::min(rb.second, cost);
     }
 
     std::vector<double> costs() const
@@ -361,7 +391,8 @@ struct ElitePool {
     {
         std::vector<std::size_t> candidates;
         for (std::size_t i = 0; i < solutions.size(); ++i) {
-            if (solutions[i].source_worker != excluded_worker && !sent_to(i, excluded_worker)) {
+            if (solutions[i].source_worker != excluded_worker && !sent_to(i, excluded_worker)
+                && !is_dead(solutions[i])) {   // a dead entry is never sent
                 candidates.push_back(i);
             }
         }
@@ -490,6 +521,21 @@ private:
         return std::find(v.begin(), v.end(), requester) != v.end();
     }
     std::size_t next_seq = 0;
+    std::size_t dead_replaced_ = 0;
+    bool dead_on_ = false;
+    double dead_factor_ = 1.0;
+    std::vector<std::pair<int, double>> requester_best_;   // unknown best: infinity
+
+    bool is_dead(const Entry& e) const { return dead_on_ && dead(e.sol.cost(), e.source_worker, e.sent_to); }
+    bool dead(double cost, int source, const std::vector<int>& sent) const
+    {
+        if (requester_best_.empty()) return false;
+        for (const auto& [r, best] : requester_best_) {
+            if (r == source || std::find(sent.begin(), sent.end(), r) != sent.end()) continue;
+            if (cost <= dead_factor_ * best) return false;   // r could still take it
+        }
+        return true;
+    }
     std::mt19937_64 rng;
 };
 
@@ -519,6 +565,14 @@ static Solution master_loop(int world_size)
     const std::size_t elite_keep_count = compute_elite_pool_size(base_cfg, world_size);
     const std::size_t base_seed = base_cfg.seed ? *base_cfg.seed : 1;
     ElitePool elite_pool(elite_keep_count, base_seed);
+    // Dead elites (Selective, see ElitePool::enable_dead): the pool follows
+    // each worker's personal best, from its pushes, pull requests and result.
+    if (base_cfg.elite_pull_accept_strategy == cli::ElitePullAcceptStrategy::Selective) {
+        std::vector<int> ranks;
+        for (int r = 1; r < world_size; ++r) ranks.push_back(r);
+        elite_pool.enable_dead(base_cfg.elite_pull_quality_tolerance_pct, ranks);
+    }
+    auto note_best = [&](int rank, double cost) { elite_pool.note_best(rank, cost); };
     const auto t1 = std::chrono::steady_clock::now();
     std::vector<std::size_t> worker_search_seeds(static_cast<std::size_t>(world_size - 1), 0);
     std::vector<std::size_t> worker_coop_seeds(static_cast<std::size_t>(world_size - 1), 0);
@@ -673,6 +727,7 @@ static Solution master_loop(int world_size)
             if (!best_solution || elite.cost() < best_solution->cost()) {
                 best_solution = elite;
             }
+            if (elite.feasible) note_best(worker_rank, elite.cost());
             if (elite_pool.consider(std::move(elite), worker_rank, elite_replace_strategy)) {
                 ++accepted_push_count;
             }
@@ -707,6 +762,7 @@ static Solution master_loop(int world_size)
             std::optional<Solution> requester_personal_best;
             if (pull_req.contains("personal_best")) {
                 requester_personal_best = Solution::from_json(pull_req.at("personal_best"));
+                if (requester_personal_best->feasible) note_best(worker_rank, requester_personal_best->cost());
             }
             std::optional<Solution> requester_current;
             if (pull_req.contains("current")) {
@@ -752,6 +808,7 @@ static Solution master_loop(int world_size)
             if (result_is_new_best) {
                 best_solution = result;
             }
+            if (result.feasible) note_best(worker_rank, result.cost());
             elite_pool.consider(std::move(result), worker_rank, elite_replace_strategy);
 
             std::size_t worker_evaluations = 0;
@@ -814,6 +871,7 @@ static Solution master_loop(int world_size)
     }
 
     Logger logger;
+    logger.elite_dead_replaced = elite_pool.dead_replaced();
     logger.finalize(*best_solution, 0, 0, 0, 0, 0, 0.0, 0.0,
                      total_evaluations, total_push_count, accepted_push_count,
                      evaluation_budget,
