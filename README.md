@@ -7,7 +7,7 @@ The repository has three solvers:
 | Solver | Path | Description |
 |---|---|---|
 | **master-slave** | `master-slave/` | Current version. C++17 + MPI. One master process keeps a shared **elite pool**. Worker processes run tabu search and push/pull elite solutions through the master. Includes the improvements made after the SOICT 2026 experiments (see below). |
-| **master-slave (SOICT 2026)** | `master-slave-soict2026/` | The version used for the August–September 2026 experiments (exp2, exp1-full) of the SOICT 2026 paper, also C++17 + MPI. Its sources are frozen at commit `37dea1f` (2026-08-31). |
+| **master-slave (SOICT 2026)** | `master-slave-soict2026/` | The version used for the August–September 2026 experiments (exp2, exp1-full) of the SOICT 2026 paper, also C++17 + MPI. Its sources are frozen at commit `37dea1f` (2026-08-31), except the built-in default of `--elite-replace-strategy`, changed from `td-crowding` to `edge-crowding` to match `script/script.sh` (every published run used `edge-crowding`). |
 | **sequence** | `sequence/cpp/`, `sequence/rust/` | Sequential baseline (one tabu search per process), in C++ and Rust. Used for the `sats` (single run) and `ims` (island model: independent runs, best picked afterwards) baselines. |
 
 ## Repository layout
